@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'medical_record_details_screen.dart';
 import '../models/medical_record.dart';
 import '../repositories/medical_record_repository.dart';
 import 'add_medical_record_screen.dart';
@@ -16,6 +17,8 @@ class MedicalRecordsScreen extends StatefulWidget {
 
 class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
   final MedicalRecordRepository _repository = MedicalRecordRepository();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   late Future<List<MedicalRecord>> _recordsFuture;
 
@@ -27,6 +30,28 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
 
   void _loadRecords() {
     _recordsFuture = _repository.getMedicalRecords(widget.animalId);
+  }
+
+  List<MedicalRecord> _filterRecords(List<MedicalRecord> records) {
+    if (_searchQuery.trim().isEmpty) return records;
+
+    final query = _searchQuery.toLowerCase().trim();
+
+    return records.where((record) {
+      return record.diagnosis.toLowerCase().contains(query) ||
+          record.symptoms.toLowerCase().contains(query) ||
+          record.treatment.toLowerCase().contains(query) ||
+          record.notes.toLowerCase().contains(query);
+    }).toList();
+  }
+
+  void _openDetailsScreen(MedicalRecord record) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MedicalRecordDetailsScreen(record: record),
+      ),
+    );
   }
 
   Future<void> _refreshRecords() async {
@@ -114,6 +139,86 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
     return '$day/$month/${date.year}';
   }
 
+  Widget _buildHistorySummary(List<MedicalRecord> records) {
+    final latestDate = records.isEmpty
+        ? 'N/A'
+        : _formatDate(records.first.consultationDate);
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.only(bottom: 20),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade50,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.history, color: Colors.teal.shade800, size: 28),
+              const SizedBox(width: 10),
+              const Text(
+                'Medical History Overview',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: _buildSummaryItem(
+                  icon: Icons.folder_outlined,
+                  label: 'Consultations',
+                  value: '${records.length}',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildSummaryItem(
+                  icon: Icons.calendar_today_outlined,
+                  label: 'Latest visit',
+                  value: latestDate,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryItem({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: Colors.teal.shade700, size: 22),
+          const SizedBox(height: 12),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildRecordCard(MedicalRecord record) {
     return Card(
       elevation: 0,
@@ -128,57 +233,60 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.teal.shade50,
-                    borderRadius: BorderRadius.circular(14),
+            GestureDetector(
+              onTap: () => _openDetailsScreen(record),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.shade50,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.medical_services,
+                      color: Colors.teal.shade700,
+                      size: 26,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.medical_services,
-                    color: Colors.teal.shade700,
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        record.diagnosis.isEmpty
-                            ? 'Consultation'
-                            : record.diagnosis,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          record.diagnosis.isEmpty
+                              ? 'Consultation'
+                              : record.diagnosis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.calendar_today,
-                            size: 14,
-                            color: Colors.grey.shade600,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _formatDate(record.consultationDate),
-                            style: TextStyle(
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today,
+                              size: 14,
                               color: Colors.grey.shade600,
-                              fontSize: 13,
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                            const SizedBox(width: 6),
+                            Text(
+                              _formatDate(record.consultationDate),
+                              style: TextStyle(
+                                color: Colors.grey.shade600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
 
             const SizedBox(height: 18),
@@ -360,7 +468,9 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
             );
           }
 
-          final records = snapshot.data ?? [];
+          final records = List<MedicalRecord>.from(snapshot.data ?? [])
+            ..sort((a, b) => b.consultationDate.compareTo(a.consultationDate));
+          final filteredRecords = _filterRecords(records);
 
           if (records.isEmpty) {
             return _buildEmptyState();
@@ -371,52 +481,92 @@ class _MedicalRecordsScreenState extends State<MedicalRecordsScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.teal.shade50,
-                    borderRadius: BorderRadius.circular(18),
+                _buildHistorySummary(records),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) {
+                    setState(() {
+                      _searchQuery = value;
+                    });
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Search symptoms, diagnosis or treatment...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _searchQuery = '';
+                              });
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: Colors.grey.shade200),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: Colors.grey.shade200),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 20),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(
-                        Icons.history,
-                        color: Colors.teal.shade800,
-                        size: 30,
+                      Text(
+                        _searchQuery.isEmpty
+                            ? 'All consultations'
+                            : 'Search results',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Consultation History',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              '${records.length} '
-                              '${records.length == 1 ? 'record' : 'records'} '
-                              'available',
-                              style: TextStyle(color: Colors.teal.shade800),
-                            ),
-                          ],
+                      Text(
+                        '${filteredRecords.length} of ${records.length}',
+                        style: TextStyle(
+                          color: Colors.teal.shade700,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
-
-                ...records.map(_buildRecordCard),
+                if (filteredRecords.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(30),
+                    child: Center(
+                      child: Text(
+                        _searchQuery.isEmpty
+                            ? 'No consultations available.'
+                            : 'No consultations match your search.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                    ),
+                  )
+                else
+                  ...filteredRecords.map(_buildRecordCard),
               ],
             ),
           );
         },
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 }
