@@ -6,11 +6,9 @@ class AnimalService {
   final CollectionReference<Map<String, dynamic>> _animalsCollection =
       FirebaseFirestore.instance.collection('animals');
 
-  /// Enregistrer un animal avec son ID comme identifiant du document.
-  /// Si le document existe déjà, il ne sera pas écrasé.
+  /// Ajouter un animal.
   Future<void> addAnimal(Animal animal) async {
     final document = _animalsCollection.doc(animal.id);
-
     final snapshot = await document.get();
 
     if (snapshot.exists) {
@@ -20,14 +18,23 @@ class AnimalService {
     await document.set(animal.toMap());
   }
 
-  /// Récupérer tous les animaux en temps réel.
+  /// Récupérer les animaux non archivés.
   Stream<List<Animal>> getAnimals() {
     return _animalsCollection.snapshots().map((snapshot) {
-      return snapshot.docs.map((doc) {
-        final data = doc.data();
+      return snapshot.docs
+          .map((doc) => Animal.fromMap({...doc.data(), 'id': doc.id}))
+          .where((animal) => !animal.isArchived)
+          .toList();
+    });
+  }
 
-        return Animal.fromMap({...data, 'id': doc.id});
-      }).toList();
+  /// Récupérer les animaux archivés.
+  Stream<List<Animal>> getArchivedAnimals() {
+    return _animalsCollection.snapshots().map((snapshot) {
+      return snapshot.docs
+          .map((doc) => Animal.fromMap({...doc.data(), 'id': doc.id}))
+          .where((animal) => animal.isArchived)
+          .toList();
     });
   }
 
@@ -40,5 +47,42 @@ class AnimalService {
     }
 
     return Animal.fromMap({...snapshot.data()!, 'id': snapshot.id});
+  }
+
+  /// Modifier les informations d'un animal.
+  Future<void> updateAnimal(Animal animal) async {
+    final updatedAnimal = Animal(
+      id: animal.id,
+      name: animal.name,
+      identificationNumber: animal.identificationNumber,
+      species: animal.species,
+      breed: animal.breed,
+      sex: animal.sex,
+      birthDate: animal.birthDate,
+      weight: animal.weight,
+      color: animal.color,
+      status: animal.status,
+      isArchived: animal.isArchived,
+      createdAt: animal.createdAt,
+      updatedAt: DateTime.now(),
+    );
+
+    await _animalsCollection.doc(animal.id).update(updatedAnimal.toMap());
+  }
+
+  /// Archiver un animal sans supprimer ses données.
+  Future<void> archiveAnimal(String animalId) async {
+    await _animalsCollection.doc(animalId).update({
+      'isArchived': true,
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// Restaurer un animal archivé.
+  Future<void> restoreAnimal(String animalId) async {
+    await _animalsCollection.doc(animalId).update({
+      'isArchived': false,
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
   }
 }

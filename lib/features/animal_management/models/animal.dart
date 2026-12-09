@@ -32,8 +32,10 @@ class Animal {
   final double? weight;
   final String? color;
   final AnimalStatus status;
+  final bool isArchived;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? imageUrl;
 
   Animal({
     required this.id,
@@ -46,8 +48,10 @@ class Animal {
     this.weight,
     this.color,
     this.status = AnimalStatus.active,
+    this.isArchived = false,
     required this.createdAt,
     required this.updatedAt,
+    this.imageUrl,
   }) {
     if (id.trim().isEmpty) {
       throw ArgumentError('L’identifiant de l’animal est obligatoire.');
@@ -58,10 +62,8 @@ class Animal {
     }
   }
 
-  // La catégorie est déduite automatiquement de l'espèce.
   AnimalCategory get category => species.category;
 
-  // Conversion de l'objet Animal vers une Map.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -75,12 +77,13 @@ class Animal {
       'weight': weight,
       'color': color,
       'status': status.name,
+      'isArchived': isArchived,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
+      'imageUrl': imageUrl,
     };
   }
 
-  // Conversion d'une Map vers un objet Animal.
   factory Animal.fromMap(Map<String, dynamic> map) {
     return Animal(
       id: map['id'] as String,
@@ -95,8 +98,10 @@ class Animal {
       weight: (map['weight'] as num?)?.toDouble(),
       color: map['color'] as String?,
       status: AnimalStatus.values.byName(map['status'] as String? ?? 'active'),
+      isArchived: map['isArchived'] as bool? ?? false,
       createdAt: DateTime.parse(map['createdAt'] as String),
       updatedAt: DateTime.parse(map['updatedAt'] as String),
+      imageUrl: map['imageUrl'] as String?,
     );
   }
 }
