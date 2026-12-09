@@ -5,8 +5,10 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   firebase_core
   cloud_firestore
+  firebase_app_check
   firebase_auth
   printing
+  speech_to_text_windows
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
