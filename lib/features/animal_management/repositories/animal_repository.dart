@@ -7,9 +7,12 @@ class AnimalRepository {
 
   final String _collection = 'animals';
 
+  CollectionReference<Map<String, dynamic>> get _animals =>
+      _firestore.collection(_collection);
+
   // CREATE
   Future<String> addAnimal(Animal animal) async {
-    final docRef = _firestore.collection(_collection).doc();
+    final docRef = _animals.doc();
 
     final newAnimal = Animal(
       id: docRef.id,
@@ -22,8 +25,10 @@ class AnimalRepository {
       weight: animal.weight,
       color: animal.color,
       status: animal.status,
+      isArchived: false,
       createdAt: animal.createdAt,
       updatedAt: animal.updatedAt,
+      imageUrl: animal.imageUrl,
     );
 
     await docRef.set(newAnimal.toMap());
@@ -31,24 +36,35 @@ class AnimalRepository {
     return docRef.id;
   }
 
-  // READ ALL
+  // READ ACTIVE ANIMALS
   Future<List<Animal>> getAnimals() async {
-    final snapshot = await _firestore.collection(_collection).get();
+    final snapshot = await _animals.get();
 
-    return snapshot.docs.map((doc) {
-      return Animal.fromMap(doc.data());
-    }).toList();
+    return snapshot.docs
+        .map((doc) => Animal.fromMap({...doc.data(), 'id': doc.id}))
+        .where((animal) => !animal.isArchived)
+        .toList();
   }
 
-  // READ ONE
+  // READ ARCHIVED ANIMALS
+  Future<List<Animal>> getArchivedAnimals() async {
+    final snapshot = await _animals.get();
+
+    return snapshot.docs
+        .map((doc) => Animal.fromMap({...doc.data(), 'id': doc.id}))
+        .where((animal) => animal.isArchived)
+        .toList();
+  }
+
+  // READ ONE ANIMAL
   Future<Animal?> getAnimalById(String id) async {
-    final doc = await _firestore.collection(_collection).doc(id).get();
+    final doc = await _animals.doc(id).get();
 
     if (!doc.exists || doc.data() == null) {
       return null;
     }
 
-    return Animal.fromMap(doc.data()!);
+    return Animal.fromMap({...doc.data()!, 'id': doc.id});
   }
 
   // UPDATE
@@ -64,18 +80,33 @@ class AnimalRepository {
       weight: animal.weight,
       color: animal.color,
       status: animal.status,
+      isArchived: animal.isArchived,
       createdAt: animal.createdAt,
       updatedAt: DateTime.now(),
+      imageUrl: animal.imageUrl,
     );
 
-    await _firestore
-        .collection(_collection)
-        .doc(animal.id)
-        .update(updatedAnimal.toMap());
+    await _animals.doc(animal.id).update(updatedAnimal.toMap());
   }
 
-  // DELETE
+  // ARCHIVE
+  Future<void> archiveAnimal(String id) async {
+    await _animals.doc(id).update({
+      'isArchived': true,
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  // RESTORE
+  Future<void> restoreAnimal(String id) async {
+    await _animals.doc(id).update({
+      'isArchived': false,
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  // DELETE PERMANENTLY
   Future<void> deleteAnimal(String id) async {
-    await _firestore.collection(_collection).doc(id).delete();
+    await _animals.doc(id).delete();
   }
 }

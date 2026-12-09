@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/animal.dart';
 import '../repositories/animal_repository.dart';
 import 'add_animal_screen.dart';
+import 'animal_details_screen.dart';
+import 'archived_animals_screen.dart';
 
 class AnimalListScreen extends StatefulWidget {
   const AnimalListScreen({super.key});
@@ -13,6 +15,7 @@ class AnimalListScreen extends StatefulWidget {
 
 class _AnimalListScreenState extends State<AnimalListScreen> {
   final AnimalRepository _repository = AnimalRepository();
+
   late Future<List<Animal>> _animalsFuture;
 
   @override
@@ -21,15 +24,18 @@ class _AnimalListScreenState extends State<AnimalListScreen> {
     _loadAnimals();
   }
 
+  // Charger les animaux non archivés.
   void _loadAnimals() {
     _animalsFuture = _repository.getAnimals();
   }
 
+  // Actualiser la liste.
   Future<void> _refresh() async {
     setState(_loadAnimals);
     await _animalsFuture;
   }
 
+  // Ouvrir la page d'ajout.
   Future<void> _openAddScreen() async {
     final result = await Navigator.push(
       context,
@@ -41,59 +47,82 @@ class _AnimalListScreenState extends State<AnimalListScreen> {
     }
   }
 
-  Future<void> _deleteAnimal(Animal animal) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Animal'),
-        content: Text(
-          'Are you sure you want to delete '
-          '${animal.name ?? animal.species.name}?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+  // Ouvrir la fiche détaillée d'un animal.
+  Future<void> _openDetailsScreen(Animal animal) async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AnimalDetailsScreen(animal: animal)),
     );
 
-    if (confirmed != true) return;
-
-    try {
-      await _repository.deleteAnimal(animal.id);
-
-      if (!mounted) return;
-
+    if (result == true && mounted) {
       setState(_loadAnimals);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Animal deleted successfully')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error deleting animal: $e')));
     }
   }
 
+  // Ouvrir la page des animaux archivés.
+  Future<void> _openArchivedScreen() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ArchivedAnimalsScreen()),
+    );
+
+    if (mounted) {
+      setState(_loadAnimals);
+    }
+  }
+
+  // Afficher le nom de l'animal.
   String _displayName(Animal animal) {
     if (animal.name != null && animal.name!.trim().isNotEmpty) {
       return animal.name!;
     }
+
     return animal.species.name;
+  }
+
+  // Afficher la photo ou l'icône par défaut.
+  Widget _buildAnimalImage(Animal animal) {
+    final imageUrl = animal.imageUrl;
+
+    if (imageUrl == null || imageUrl.isEmpty) {
+      return CircleAvatar(
+        radius: 32,
+        backgroundColor: Colors.teal.shade50,
+        child: Icon(Icons.pets, color: Colors.teal.shade700, size: 30),
+      );
+    }
+
+    return CircleAvatar(
+      radius: 32,
+      backgroundColor: Colors.teal.shade50,
+      child: ClipOval(
+        child: Image.network(
+          imageUrl,
+          width: 64,
+          height: 64,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) {
+            return Icon(Icons.pets, color: Colors.teal.shade700, size: 30);
+          },
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Animal Management')),
+      appBar: AppBar(
+        title: const Text('Animal Management'),
+        actions: [
+          IconButton(
+            tooltip: 'Archived Animals',
+            icon: const Icon(Icons.archive_outlined),
+            onPressed: _openArchivedScreen,
+          ),
+        ],
+      ),
+
       body: FutureBuilder<List<Animal>>(
         future: _animalsFuture,
         builder: (context, snapshot) {
@@ -166,59 +195,52 @@ class _AnimalListScreenState extends State<AnimalListScreen> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: Colors.teal.shade50,
-                          child: Icon(
-                            Icons.pets,
-                            color: Colors.teal.shade700,
-                            size: 28,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _displayName(animal),
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                '${animal.species.name}'
-                                '${animal.breed != null ? ' • ${animal.breed}' : ''}',
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                'Sex: ${animal.sex.name}'
-                                '${animal.weight != null ? ' • ${animal.weight} kg' : ''}',
-                                style: const TextStyle(color: Colors.grey),
-                              ),
-                              if (animal.identificationNumber != null)
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => _openDetailsScreen(animal),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          // Photo de l'animal.
+                          _buildAnimalImage(animal),
+
+                          const SizedBox(width: 14),
+
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  'ID: ${animal.identificationNumber}',
+                                  _displayName(animal),
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  '${animal.species.name}'
+                                  '${animal.breed != null ? ' • ${animal.breed}' : ''}',
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  'Sex: ${animal.sex.name}'
+                                  '${animal.weight != null ? ' • ${animal.weight} kg' : ''}',
                                   style: const TextStyle(color: Colors.grey),
                                 ),
-                            ],
+                                if (animal.identificationNumber != null)
+                                  Text(
+                                    'ID: ${animal.identificationNumber}',
+                                    style: const TextStyle(color: Colors.grey),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Delete',
-                          onPressed: () => _deleteAnimal(animal),
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.red,
-                          ),
-                        ),
-                      ],
+
+                          const Icon(Icons.chevron_right, color: Colors.grey),
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -227,6 +249,7 @@ class _AnimalListScreenState extends State<AnimalListScreen> {
           );
         },
       ),
+
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openAddScreen,
         icon: const Icon(Icons.add),

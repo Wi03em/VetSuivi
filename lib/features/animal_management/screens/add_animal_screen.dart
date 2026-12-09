@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/animal.dart';
 import '../repositories/animal_repository.dart';
+import '../services/animal_image_service.dart';
 
 class AddAnimalScreen extends StatefulWidget {
   const AddAnimalScreen({super.key});
@@ -13,6 +17,7 @@ class AddAnimalScreen extends StatefulWidget {
 class _AddAnimalScreenState extends State<AddAnimalScreen> {
   final _formKey = GlobalKey<FormState>();
   final _repository = AnimalRepository();
+  final _imageService = AnimalImageService();
 
   final _nameController = TextEditingController();
   final _idController = TextEditingController();
@@ -23,6 +28,8 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
   AnimalSpecies _species = AnimalSpecies.chien;
   AnimalSex _sex = AnimalSex.unknown;
   DateTime? _birthDate;
+
+  XFile? _selectedImage;
   bool _saving = false;
 
   @override
@@ -35,6 +42,63 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
     super.dispose();
   }
 
+  // Choisir une photo depuis la caméra
+  Future<void> _pickFromCamera() async {
+    try {
+      final image = await _imageService.pickFromCamera();
+
+      if (image != null && mounted) {
+        setState(() => _selectedImage = image);
+      }
+    } catch (e) {
+      _showMessage('Camera error: $e');
+    }
+  }
+
+  // Choisir une photo depuis la galerie
+  Future<void> _pickFromGallery() async {
+    try {
+      final image = await _imageService.pickFromGallery();
+
+      if (image != null && mounted) {
+        setState(() => _selectedImage = image);
+      }
+    } catch (e) {
+      _showMessage('Gallery error: $e');
+    }
+  }
+
+  // Afficher les choix de photo
+  Future<void> _showImageOptions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: const Text('Take a photo'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _pickFromCamera();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library),
+                title: const Text('Choose from gallery'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _pickFromGallery();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _selectBirthDate() async {
     final selected = await showDatePicker(
       context: context,
@@ -43,17 +107,25 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
       lastDate: DateTime.now(),
     );
 
-    if (selected != null) {
+    if (selected != null && mounted) {
       setState(() => _birthDate = selected);
     }
   }
 
+  // Enregistrer l'animal et sa photo
   Future<void> _saveAnimal() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _saving = true);
 
     try {
+      String? imageUrl;
+
+      // Envoyer la photo vers Cloudinary si une photo est sélectionnée
+      if (_selectedImage != null) {
+        imageUrl = await _imageService.uploadImage(_selectedImage!);
+      }
+
       final now = DateTime.now();
 
       final animal = Animal(
@@ -76,6 +148,7 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
         color: _colorController.text.trim().isEmpty
             ? null
             : _colorController.text.trim(),
+        imageUrl: imageUrl,
         createdAt: now,
         updatedAt: now,
       );
@@ -90,13 +163,19 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
 
       Navigator.pop(context, true);
     } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error saving animal: $e')));
+      _showMessage('Error saving animal: $e');
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _formatDate(DateTime date) {
@@ -127,7 +206,49 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
               ),
               const SizedBox(height: 24),
 
-              _field(_nameController, 'Animal Name', requiredField: false),
+              // Section photo
+              const Text(
+                'Animal Photo',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+
+              Center(
+                child: Column(
+                  children: [
+                    CircleAvatar(
+                      radius: 65,
+                      backgroundColor: Colors.grey.shade200,
+                      backgroundImage: _selectedImage != null
+                          ? FileImage(File(_selectedImage!.path))
+                          : null,
+                      child: _selectedImage == null
+                          ? const Icon(Icons.pets, size: 55, color: Colors.grey)
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _showImageOptions,
+                      icon: const Icon(Icons.add_a_photo),
+                      label: const Text('Add Animal Photo'),
+                    ),
+                    if (_selectedImage != null)
+                      TextButton.icon(
+                        onPressed: _saving
+                            ? null
+                            : () {
+                                setState(() => _selectedImage = null);
+                              },
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Remove Photo'),
+                      ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              _field(_nameController, 'Animal Name'),
               _field(_idController, 'Identification Number'),
 
               DropdownButtonFormField<AnimalSpecies>(
@@ -142,9 +263,13 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
                     child: Text(species.name),
                   );
                 }).toList(),
-                onChanged: (value) {
-                  if (value != null) setState(() => _species = value);
-                },
+                onChanged: _saving
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          setState(() => _species = value);
+                        }
+                      },
               ),
 
               const SizedBox(height: 16),
@@ -159,15 +284,19 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
                 items: AnimalSex.values.map((sex) {
                   return DropdownMenuItem(value: sex, child: Text(sex.name));
                 }).toList(),
-                onChanged: (value) {
-                  if (value != null) setState(() => _sex = value);
-                },
+                onChanged: _saving
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          setState(() => _sex = value);
+                        }
+                      },
               ),
 
               const SizedBox(height: 16),
 
               InkWell(
-                onTap: _selectBirthDate,
+                onTap: _saving ? null : _selectBirthDate,
                 child: InputDecorator(
                   decoration: const InputDecoration(
                     labelText: 'Birth Date',
@@ -183,6 +312,7 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
               ),
 
               const SizedBox(height: 16),
+
               _field(
                 _weightController,
                 'Weight (kg)',
@@ -191,10 +321,13 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) return null;
+
                   final weight = double.tryParse(value.trim());
+
                   if (weight == null || weight <= 0) {
                     return 'Enter a valid positive weight';
                   }
+
                   return null;
                 },
               ),
@@ -207,8 +340,16 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   onPressed: _saving ? null : _saveAnimal,
-                  icon: const Icon(Icons.save),
-                  label: Text(_saving ? 'Saving...' : 'Save Animal'),
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(
+                    _saving ? 'Uploading and saving...' : 'Save Animal',
+                  ),
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
@@ -233,6 +374,7 @@ class _AddAnimalScreenState extends State<AddAnimalScreen> {
       child: TextFormField(
         controller: controller,
         keyboardType: keyboardType,
+        enabled: !_saving,
         decoration: InputDecoration(
           labelText: label,
           border: const OutlineInputBorder(),
