@@ -21,11 +21,16 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
   late final TextEditingController _descriptionController;
 
   late ReminderType _selectedType;
+
+  // Conservée dans Firestore, mais non affichée dans cette interface.
   late DateTime _dueDate;
+
   late bool _notificationEnabled;
   DateTime? _notificationDateTime;
 
   bool _isSaving = false;
+
+  static const Color primaryColor = Color(0xFF168C80);
 
   @override
   void initState() {
@@ -49,6 +54,10 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
     super.dispose();
   }
 
+  // --------------------------------------------------
+  // FORMATS
+  // --------------------------------------------------
+
   String _typeLabel(ReminderType type) {
     switch (type) {
       case ReminderType.vaccination:
@@ -60,79 +69,51 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
     }
   }
 
-  String _formatDate(DateTime date) {
+  String _formatDateTime(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
-    return '$day/$month/${date.year}';
-  }
-
-  String _formatTime(DateTime date) {
     final hour = date.hour.toString().padLeft(2, '0');
     final minute = date.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
+
+    return '$day/$month/${date.year} à $hour:$minute';
   }
 
-  // Sélection de la date du rappel.
-  Future<void> _selectDueDate() async {
-    final selectedDate = await showDatePicker(
-      context: context,
-      initialDate: _dueDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
+  // --------------------------------------------------
+  // MODIFIER DATE ET HEURE DE NOTIFICATION
+  // --------------------------------------------------
 
-    if (selectedDate == null || !mounted) return;
-
-    setState(() {
-      _dueDate = DateTime(
-        selectedDate.year,
-        selectedDate.month,
-        selectedDate.day,
-        _dueDate.hour,
-        _dueDate.minute,
-      );
-    });
-  }
-
-  // Sélection de l'heure du rappel.
-  Future<void> _selectDueTime() async {
-    final selectedTime = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_dueDate),
-      helpText: 'Choisir l’heure du rappel',
-    );
-
-    if (selectedTime == null || !mounted) return;
-
-    setState(() {
-      _dueDate = DateTime(
-        _dueDate.year,
-        _dueDate.month,
-        _dueDate.day,
-        selectedTime.hour,
-        selectedTime.minute,
-      );
-    });
-  }
-
-  // Sélection de la date et de l'heure de notification.
   Future<void> _selectNotificationDateTime() async {
     final now = DateTime.now();
 
     final current =
         _notificationDateTime ?? now.add(const Duration(minutes: 5));
 
-    final initialDate = current.isBefore(now) ? now : current;
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(_dueDate.year, _dueDate.month, _dueDate.day);
 
+    if (dueDay.isBefore(today)) {
+      _showMessage('La date d’échéance de ce rappel est déjà dépassée.');
+      return;
+    }
+
+    final initialDate = current.isBefore(today)
+        ? today
+        : current.isAfter(dueDay)
+        ? dueDay
+        : current;
+
+    // Choisir la date.
     final selectedDate = await showDatePicker(
       context: context,
       initialDate: initialDate,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(2100),
+      firstDate: today,
+      lastDate: dueDay,
+      helpText: 'Choisir la date de notification',
     );
 
     if (selectedDate == null || !mounted) return;
 
+    // Choisir l'heure.
     final selectedTime = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(current),
@@ -151,6 +132,10 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
       );
     });
   }
+
+  // --------------------------------------------------
+  // VALIDATION NOTIFICATION
+  // --------------------------------------------------
 
   bool _validateNotification() {
     if (!_notificationEnabled) return true;
@@ -175,7 +160,8 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
 
     if (notificationDay.isAfter(dueDay)) {
       _showMessage(
-        'La notification doit être programmée au plus tard le jour du rappel.',
+        'La notification doit être programmée au plus tard '
+        'le jour de l’échéance.',
       );
       return false;
     }
@@ -183,7 +169,13 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
     return true;
   }
 
+  // --------------------------------------------------
+  // ENREGISTRER LES MODIFICATIONS
+  // --------------------------------------------------
+
   Future<void> _saveChanges() async {
+    if (_isSaving) return;
+
     if (!_formKey.currentState!.validate()) return;
 
     if (!_validateNotification()) return;
@@ -199,15 +191,21 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
       description: _descriptionController.text.trim(),
       type: _selectedType,
       status: widget.reminder.status,
+
+      // La date d'échéance originale est conservée.
       dueDate: _dueDate,
+
       createdAt: widget.reminder.createdAt,
       notificationEnabled: _notificationEnabled,
       notificationDateTime: _notificationEnabled ? _notificationDateTime : null,
     );
 
     try {
+      // Mettre à jour Firestore.
       await _repository.updateReminder(updatedReminder);
 
+      // Annuler l'ancienne notification et programmer la nouvelle.
+      // Si la notification est désactivée, l'ancienne est annulée.
       await NotificationService.instance.scheduleReminder(updatedReminder);
 
       if (!mounted) return;
@@ -219,7 +217,7 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
         ),
       );
 
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
 
@@ -234,6 +232,10 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
       }
     }
   }
+
+  // --------------------------------------------------
+  // MESSAGE
+  // --------------------------------------------------
 
   Future<void> _showMessage(String message) async {
     await showDialog<void>(
@@ -253,10 +255,12 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
     );
   }
 
+  // --------------------------------------------------
+  // INTERFACE
+  // --------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF168C80);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Modifier le rappel'),
@@ -277,6 +281,7 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
 
               const SizedBox(height: 20),
 
+              // TITRE
               TextFormField(
                 controller: _titleController,
                 decoration: const InputDecoration(
@@ -294,6 +299,7 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
 
               const SizedBox(height: 16),
 
+              // DESCRIPTION
               TextFormField(
                 controller: _descriptionController,
                 maxLines: 3,
@@ -307,6 +313,7 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
 
               const SizedBox(height: 16),
 
+              // TYPE
               DropdownButtonFormField<ReminderType>(
                 initialValue: _selectedType,
                 decoration: const InputDecoration(
@@ -331,43 +338,7 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
 
               const SizedBox(height: 24),
 
-              const Text(
-                'Date et heure du rappel',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-
-              const SizedBox(height: 10),
-
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(
-                        Icons.calendar_month,
-                        color: primaryColor,
-                      ),
-                      title: const Text('Date prévue'),
-                      subtitle: Text(_formatDate(_dueDate)),
-                      trailing: const Icon(Icons.edit_calendar),
-                      onTap: _selectDueDate,
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(
-                        Icons.access_time,
-                        color: primaryColor,
-                      ),
-                      title: const Text('Heure prévue'),
-                      subtitle: Text(_formatTime(_dueDate)),
-                      trailing: const Icon(Icons.edit),
-                      onTap: _selectDueTime,
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
+              // NOTIFICATION
               const Text(
                 'Notification',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -376,10 +347,11 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
               const SizedBox(height: 8),
 
               SwitchListTile(
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                 title: const Text('Activer la notification'),
                 subtitle: const Text(
                   'Recevoir une notification avant la date du rappel.',
+                  style: TextStyle(fontSize: 12),
                 ),
                 value: _notificationEnabled,
                 activeThumbColor: primaryColor,
@@ -398,30 +370,84 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
                 },
               ),
 
+              // CARTE DATE ET HEURE
               if (_notificationEnabled) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
 
-                Card(
-                  child: ListTile(
-                    leading: const Icon(
-                      Icons.notifications_active_outlined,
-                      color: primaryColor,
+                InkWell(
+                  onTap: _selectNotificationDateTime,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                    title: const Text('Date et heure de notification'),
-                    subtitle: Text(
-                      _notificationDateTime == null
-                          ? 'Aucune date sélectionnée'
-                          : '${_formatDate(_notificationDateTime!)} à '
-                                '${_formatTime(_notificationDateTime!)}',
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0F5F4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFDCE5E3)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x14000000),
+                          blurRadius: 3,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
                     ),
-                    trailing: const Icon(Icons.edit),
-                    onTap: _selectNotificationDateTime,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.notifications_active_outlined,
+                          color: primaryColor,
+                          size: 22,
+                        ),
+
+                        const SizedBox(width: 14),
+
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Date et heure de notification',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+
+                              const SizedBox(height: 4),
+
+                              Text(
+                                _notificationDateTime == null
+                                    ? 'Choisir une date et une heure'
+                                    : _formatDateTime(_notificationDateTime!),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(width: 8),
+
+                        const Icon(
+                          Icons.edit,
+                          color: Color(0xFF424242),
+                          size: 20,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
 
-              const SizedBox(height: 32),
+              const SizedBox(height: 28),
 
+              // ENREGISTRER
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -451,6 +477,8 @@ class _EditReminderScreenState extends State<EditReminderScreen> {
                   ),
                 ),
               ),
+
+              const SizedBox(height: 20),
             ],
           ),
         ),

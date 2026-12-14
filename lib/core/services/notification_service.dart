@@ -16,15 +16,7 @@ class NotificationService {
 
   bool _initialized = false;
 
-  static const String _channelId = 'vetsuivi_reminders';
-  static const String _channelName = 'Rappels VetSuivi';
-  static const String _channelDescription =
-      'Notifications pour les vaccinations, traitements et rendez-vous.';
-
-  // --------------------------------------------------
-  // INITIALISATION
-  // --------------------------------------------------
-
+  // Initialisation du service et du fuseau horaire.
   Future<void> initialize() async {
     if (_initialized) return;
 
@@ -38,154 +30,121 @@ class NotificationService {
       '@mipmap/ic_launcher',
     );
 
+    const darwinSettings = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
+
     const initializationSettings = InitializationSettings(
       android: androidSettings,
-      iOS: DarwinInitializationSettings(),
+      iOS: darwinSettings,
     );
 
     await _notifications.initialize(settings: initializationSettings);
 
     _initialized = true;
-
-    debugPrint('VetSuivi : NotificationService initialisé.');
-
-    debugPrint('Fuseau horaire : ${timezoneInfo.identifier}');
+    debugPrint('NotificationService initialisé.');
   }
 
-  // --------------------------------------------------
-  // AUTORISATIONS
-  // --------------------------------------------------
-
-  Future<bool> requestPermissions() async {
+  // Demande les autorisations de notification.
+  Future<void> requestPermissions() async {
     await initialize();
 
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      final androidImplementation = _notifications
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >();
+    final androidImplementation = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
 
-      final granted = await androidImplementation
-          ?.requestNotificationsPermission();
+    await androidImplementation?.requestNotificationsPermission();
 
-      final result = granted ?? false;
+    final iosImplementation = _notifications
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >();
 
-      debugPrint('Permission Android notifications : $result');
-
-      return result;
-    }
-
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      final iosImplementation = _notifications
-          .resolvePlatformSpecificImplementation<
-            IOSFlutterLocalNotificationsPlugin
-          >();
-
-      final granted = await iosImplementation?.requestPermissions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-
-      final result = granted ?? false;
-
-      debugPrint('Permission iOS notifications : $result');
-
-      return result;
-    }
-
-    return true;
+    await iosImplementation?.requestPermissions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
   }
 
-  // --------------------------------------------------
-  // IDENTIFIANT UNIQUE
-  // --------------------------------------------------
-
+  // Génère un identifiant stable à partir de l'identifiant du rappel.
   int _notificationId(String reminderId) {
-    var hash = 0x811C9DC5;
+    const int offsetBasis = 2166136261;
+    const int prime = 16777619;
+
+    int hash = offsetBasis;
 
     for (final codeUnit in reminderId.codeUnits) {
       hash ^= codeUnit;
-      hash = (hash * 0x01000193) & 0x7FFFFFFF;
+      hash = (hash * prime) & 0x7fffffff;
     }
 
     return hash;
   }
 
-  // --------------------------------------------------
-  // PROGRAMMER UNE NOTIFICATION
-  // --------------------------------------------------
-
+  // Planifie une notification pour un rappel.
   Future<void> scheduleReminder(Reminder reminder) async {
     await initialize();
 
-    // Annuler une ancienne notification du même rappel.
+    // Supprime d'abord une ancienne notification.
     await cancelReminder(reminder.id);
 
-    // Ne pas programmer les rappels désactivés,
-    // terminés ou annulés.
+    // Ne planifie pas si les notifications sont désactivées
+    // ou si le rappel n'est pas en attente.
     if (!reminder.notificationEnabled ||
         reminder.status != ReminderStatus.pending) {
-      debugPrint('Notification ignorée : rappel désactivé ou non en attente.');
+      debugPrint('Notification désactivée ou rappel non en attente.');
       return;
     }
 
     final notificationDate = reminder.notificationDateTime;
 
     if (notificationDate == null) {
-      throw ArgumentError('Aucune date de notification définie.');
+      debugPrint('Aucune date de notification définie.');
+      return;
     }
 
-    if (!notificationDate.isAfter(DateTime.now())) {
-      throw ArgumentError('La date de notification doit être dans le futur.');
+    final now = DateTime.now();
+
+    // La date de notification doit être dans le futur.
+    if (!notificationDate.isAfter(now)) {
+      debugPrint('La date de notification est déjà passée.');
+      return;
     }
 
-    final notificationDay = DateTime(
-      notificationDate.year,
-      notificationDate.month,
-      notificationDate.day,
-    );
-
-    final dueDay = DateTime(
-      reminder.dueDate.year,
-      reminder.dueDate.month,
-      reminder.dueDate.day,
-    );
-
-    if (notificationDay.isAfter(dueDay)) {
-      throw ArgumentError(
-        'La notification doit être programmée au plus tard '
-        'le jour du rappel.',
-      );
+    // La notification ne doit pas être postérieure à l'échéance.
+    if (notificationDate.isAfter(reminder.dueDate)) {
+      debugPrint('La notification dépasse la date du rappel.');
+      return;
     }
 
     final scheduledDate = tz.TZDateTime.from(notificationDate, tz.local);
 
-    const notificationDetails = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channelId,
-        _channelName,
-        channelDescription: _channelDescription,
-        importance: Importance.max,
-        priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
-      ),
-      iOS: DarwinNotificationDetails(
-        presentAlert: true,
-        presentBadge: true,
-        presentSound: true,
-      ),
+    const androidDetails = AndroidNotificationDetails(
+      'vetsuivi_reminders',
+      'Rappels VetSuivi',
+      channelDescription: 'Notifications pour les rappels vétérinaires.',
+      importance: Importance.max,
+      priority: Priority.high,
+      enableVibration: true,
     );
 
-    final id = _notificationId(reminder.id);
+    const darwinDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    );
 
-    debugPrint('Programmation notification :');
-    debugPrint('ID : $id');
-    debugPrint('Titre : ${reminder.title}');
-    debugPrint('Date : $scheduledDate');
+    const notificationDetails = NotificationDetails(
+      android: androidDetails,
+      iOS: darwinDetails,
+    );
 
     await _notifications.zonedSchedule(
-      id: id,
+      id: _notificationId(reminder.id),
       title: _getNotificationTitle(reminder),
       body: _getNotificationBody(reminder),
       scheduledDate: scheduledDate,
@@ -194,38 +153,33 @@ class NotificationService {
       payload: reminder.id,
     );
 
-    // Vérifier que la notification est bien enregistrée.
-    final pending = await getPendingNotifications();
-
-    final exists = pending.any((notification) => notification.id == id);
-
     debugPrint(
-      exists
-          ? 'Notification programmée avec succès.'
-          : 'Attention : notification absente des notifications en attente.',
+      'Notification planifiée pour ${reminder.title} '
+      'à $notificationDate',
     );
 
-    if (!exists) {
-      throw Exception('La notification n’a pas été enregistrée.');
-    }
+    final pendingNotifications = await _notifications
+        .pendingNotificationRequests();
+
+    final isScheduled = pendingNotifications.any(
+      (notification) => notification.id == _notificationId(reminder.id),
+    );
+
+    debugPrint(
+      isScheduled ? 'Notification enregistrée avec succès.' : 'La notification n apparaît pas dans la liste des notifications en attente.',
+    );
   }
 
-  // --------------------------------------------------
-  // ANNULER UNE NOTIFICATION
-  // --------------------------------------------------
-
+  // Annule la notification d'un rappel.
   Future<void> cancelReminder(String reminderId) async {
     await initialize();
 
     await _notifications.cancel(id: _notificationId(reminderId));
 
-    debugPrint('Notification annulée pour le rappel $reminderId');
+    debugPrint('Notification annulée : $reminderId');
   }
 
-  // --------------------------------------------------
-  // ANNULER TOUTES LES NOTIFICATIONS
-  // --------------------------------------------------
-
+  // Annule toutes les notifications.
   Future<void> cancelAllNotifications() async {
     await initialize();
 
@@ -234,75 +188,51 @@ class NotificationService {
     debugPrint('Toutes les notifications ont été annulées.');
   }
 
-  // --------------------------------------------------
-  // CONSULTER LES NOTIFICATIONS EN ATTENTE
-  // --------------------------------------------------
-
+  // Récupère les notifications en attente.
   Future<List<PendingNotificationRequest>> getPendingNotifications() async {
     await initialize();
 
     return await _notifications.pendingNotificationRequests();
   }
 
-  // --------------------------------------------------
-  // TEST IMMÉDIAT
-  // --------------------------------------------------
-
+  // Affiche une notification de test.
   Future<void> showTestNotification() async {
     await initialize();
 
-    const notificationDetails = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channelId,
-        _channelName,
-        channelDescription: _channelDescription,
-        importance: Importance.max,
-        priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
-      ),
-      iOS: DarwinNotificationDetails(
-        presentAlert: true,
-        presentBadge: true,
-        presentSound: true,
-      ),
+    const androidDetails = AndroidNotificationDetails(
+      'vetsuivi_reminders',
+      'Rappels VetSuivi',
+      channelDescription: 'Notifications pour les rappels vétérinaires.',
+      importance: Importance.max,
+      priority: Priority.high,
+    );
+
+    const darwinDetails = DarwinNotificationDetails();
+
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: darwinDetails,
     );
 
     await _notifications.show(
       id: 999999,
       title: 'VetSuivi',
-      body: 'Test de notification réussi !',
-      notificationDetails: notificationDetails,
+      body: 'Les notifications fonctionnent correctement.',
+      notificationDetails: details,
     );
-
-    debugPrint('Notification de test envoyée.');
   }
 
-  // --------------------------------------------------
-  // TITRE DE LA NOTIFICATION
-  // --------------------------------------------------
-
+  // Titre de la notification.
   String _getNotificationTitle(Reminder reminder) {
-    switch (reminder.type) {
-      case ReminderType.vaccination:
-        return 'Rappel de vaccination';
-
-      case ReminderType.treatment:
-        return 'Rappel de traitement';
-
-      case ReminderType.appointment:
-        return 'Rappel de rendez-vous';
-    }
+    return 'Rappel VetSuivi : ${reminder.title}';
   }
 
-  // --------------------------------------------------
-  // CONTENU DE LA NOTIFICATION
-  // --------------------------------------------------
-
+  // Contenu de la notification.
   String _getNotificationBody(Reminder reminder) {
     if (reminder.description.trim().isNotEmpty) {
-      return '${reminder.title} : ${reminder.description}';
+      return reminder.description;
     }
 
-    return reminder.title;
+    return 'Vous avez un rappel vétérinaire à consulter.';
   }
 }
