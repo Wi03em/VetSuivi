@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../medical_records/screens/medical_records_screen.dart';
 import '../models/animal.dart';
 import '../repositories/animal_repository.dart';
 import 'edit_animal_screen.dart';
@@ -15,6 +16,14 @@ class AnimalDetailsScreen extends StatefulWidget {
 
 class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
   final AnimalRepository _repository = AnimalRepository();
+  void _openMedicalRecords() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MedicalRecordsScreen(animalId: widget.animal.id),
+      ),
+    );
+  }
 
   Future<void> _editAnimal() async {
     final result = await Navigator.push(
@@ -265,6 +274,18 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
             ),
 
             const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: _openMedicalRecords,
+              icon: const Icon(Icons.medical_services_outlined),
+              label: const Text('Dossiers médicaux'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+
+            const SizedBox(height: 12),
 
             ElevatedButton.icon(
               onPressed: _editAnimal,
